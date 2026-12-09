@@ -1,0 +1,139 @@
+import { createServer, type IncomingMessage } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { calculate, type Report, type Goal } from './analytics.ts';
+
+const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY } = process.env;
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY) {
+ throw new Error('Configure SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e SUPABASE_SECRET_KEY.');
+}
+
+const metrics = [
+ ['crm','Leads CRM','Captação'], ['carchat','Leads Carchat','Captação'], ['prospecting','Prospecção','Captação'], ['walkins','Passantes','Captação'],
+ ['contacts','Leads ATD/Falado','Atendimento'], ['spoken','Prospecção falada','Atendimento'],
+ ['simulations','Simulações realizadas','Financiamento'], ['registrations','Cadastros','Financiamento'], ['sent','Cadastros enviados','Financiamento'], ['approved','Cadastros aprovados','Financiamento'],
+ ['negotiations','Vendas em negociação','Vendas'], ['sales','Vendas','Vendas'],
+].map(([id,name,group])=>({id,name,group,aggregation:id==='negotiations'?'latest':'sum'}));
+
+type User = {id:number; name:string; role:'admin'|'consultant'};
+type Workspace = {user:User;people:Array<{id:number;name:string}>;reports:Report[];goals:Goal[]};
+
+const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format();
+const sessions = new Map<string,{token:string;expires:number}>();
+class ApiError extends Error {
+ status: number;
+ constructor(status:number,message:string) { super(message); this.status=status; }
+}
+
+async function body(req:IncomingMessage) {
+ if(req.headers['content-type']?.split(';')[0]!=='application/json') throw new ApiError(415,'Envie dados em JSON.');
+ let raw='';
+ req.setEncoding('utf8');
+ for await(const chunk of req){raw+=chunk;if(raw.length>128000) throw new ApiError(413,'Solicitação muito grande.');}
+ try { const value=JSON.parse(raw); if(!value||typeof value!=='object'||Array.isArray(value)) throw Error(); return value; }
+ catch { throw new ApiError(400,'Dados inválidos.'); }
+}
+function validDay(day:string) {
+ return /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0,10)===day;
+}
+function monthDays(month:string) {
+ if(!validDay(month+'-01')) throw new ApiError(400,'Mês inválido.');
+ const end=new Date(month+'-01T12:00:00Z');
+ end.setUTCMonth(end.getUTCMonth()+1,0);
+ return Array.from({length:end.getUTCDate()},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+}
+function working(day:string){const weekday=new Date(day+'T12:00:00Z').getUTCDay();return weekday!==0&&weekday!==6;}
+
+
+
+async function upstream<T>(path:string, key:string, input?:unknown, bearer?:string): Promise<T> {
+ const headers:Record<string,string>={apikey:key};
+ if (bearer || !key.startsWith('sb_')) headers.Authorization='Bearer '+(bearer??key);
+ if (input !== undefined) headers['Content-Type']='application/json';
+ const response=await fetch(new URL(path,SUPABASE_URL),{
+  method:input===undefined?'GET':'POST',
+  headers,body:input===undefined?undefined:JSON.stringify(input),
+  signal:AbortSignal.timeout(10000),
+ });
+ if (!response.ok) {
+  const failure=await response.json().catch(()=>({}));
+  if(response.status===401 || path.includes('/token?') && response.status===400) throw new ApiError(401,'Sessão inválida ou credenciais incorretas.');
+  if(response.status===403 || failure.code==='42501') throw new ApiError(403,'Acesso restrito ou conta comercial sem vínculo ativo.');
+  if(response.status===409) throw new ApiError(409,'Relatório atualizado em outra sessão ou bloqueado.');
+  if(response.status===400 && /^22/.test(failure.code??'')) throw new ApiError(400,failure.message??'Dados inválidos.');
+  if(response.status===429) throw new ApiError(429,'Aguarde antes de tentar novamente.');
+  console.error('Supabase:',response.status,failure.code??'');
+  throw new ApiError(502,'Falha ao acessar o banco de dados.');
+ }
+ return response.status===204?undefined as T:await response.json() as T;
+}
+const rpc=<T>(name:string,params:unknown)=>upstream<T>('/rest/v1/rpc/'+name,SUPABASE_SECRET_KEY!,params);
+
+export const server=createServer(async(req,res)=>{
+ const send=(status:number,data:unknown)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
+ try {
+  const {pathname,searchParams}=new URL(req.url??'/','http://localhost');
+  const method=req.method;
+  const month=searchParams.get('month')??today().slice(0,7);
+  const days=monthDays(month);
+  const cookie=(value:string,maxAge:number)=>res.setHeader('Set-Cookie','alencar='+value+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+maxAge+(process.env.SECURE_COOKIE==='1'?'; Secure':''));
+  const token=req.headers.cookie?.match(/(?:^|; *)alencar=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const session=token?sessions.get(token):undefined;
+  const select=searchParams.get('user');
+  if(select!==null && (!/^\d+$/.test(select)||!Number.isSafeInteger(Number(select)))) throw new ApiError(400,'Consultor inválido.');
+  const workspace=(id:string)=>rpc<Workspace>('sales_workspace',{p_auth:id,p_month:month+'-01',p_user:select===null?null:Number(select)});
+
+  if(method==='POST'&&pathname==='/api/login'){
+   const input=await body(req);
+   if(typeof input.email!=='string'||typeof input.password!=='string') throw new ApiError(400,'Informe e-mail e senha.');
+   const auth=await upstream<{user:{id:string};access_token:string;expires_in:number}>('/auth/v1/token?grant_type=password',SUPABASE_PUBLISHABLE_KEY!,{email:input.email,password:input.password});
+   const {user}=await workspace(auth.user.id);
+   const now=Date.now();
+   for(const [key,value] of sessions) if(value.expires<=now) sessions.delete(key);
+   if(token) sessions.delete(token);
+   const next=randomBytes(32).toString('hex');
+   sessions.set(next,{token:auth.access_token,expires:now+auth.expires_in*1000});
+   cookie(next,auth.expires_in);
+   return send(200,{user});
+  }
+  if(method==='POST'&&pathname==='/api/logout'){
+   if(token) sessions.delete(token);
+   cookie('',0);
+   return send(200,{});
+  }
+  if(!session||session.expires<=Date.now()){
+   if(method==='GET'&&pathname==='/api/session') return send(200,{user:null});
+   throw new ApiError(401,'Entre para continuar.');
+  }
+  const auth=await upstream<{id:string}>('/auth/v1/user',SUPABASE_PUBLISHABLE_KEY!,undefined,session.token);
+  if(method==='GET'&&pathname==='/api/session'){
+   const {user}=await workspace(auth.id);
+   return send(200,{user});
+  }
+  if(method==='GET'&&['/api/workspace','/api/export'].includes(pathname)){
+   const {reports,goals,people}=await workspace(auth.id);
+   const scoped=select===null?people:people.filter(p=>p.id===Number(select));
+   if(pathname==='/api/export'){
+    const rows=reports.filter(r=>['submitted','resubmitted'].includes(r.status)).map(r=>[r.day,r.user,...metrics.map(m=>r.data[m.id]??'')].join(';'));
+    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="producao-'+month+'.csv"','Cache-Control':'no-store'});
+    return res.end('\uFEFF'+[['Data','Consultor',...metrics.map(m=>m.name)].join(';'),...rows].join('\r\n'));
+   }
+   const calendar=days.map(day=>({day,working:working(day)}));
+   const asOf=today();
+   return send(200,{today:asOf,days:calendar,metrics,people,goals,reports,...calculate(calendar,asOf,reports,goals,scoped)});
+  }
+  if(method==='PUT'&&['/api/report','/api/goal'].includes(pathname)){
+   const input=await body(req);
+   const kind=pathname==='/api/report'?'report':'goal';
+   if(kind==='report'&&(!validDay(input.day)||!Number.isSafeInteger(input.version))) throw new ApiError(400,'Data ou versão inválida.');
+   if(kind==='goal'&&!Number.isSafeInteger(input.target)) throw new ApiError(400,'Meta inválida.');
+   if(input.user!==undefined&&!Number.isSafeInteger(input.user)) throw new ApiError(400,'Consultor inválido.');
+   return send(200,await rpc('sales_write',{p_auth:auth.id,p_kind:kind==='report'?'report_diary':kind,p_input:{...input,month:month+'-01'}}));
+  }
+  throw new ApiError(404,'Recurso não encontrado.');
+ }catch(error){
+  if(error instanceof ApiError) return send(error.status,{error:error.message});
+  console.error(error instanceof Error?error.name:'Erro interno');
+  return send(500,{error:'Não foi possível concluir a solicitação.'});
+ }
+}).listen(Number(process.env.PORT??3001),process.env.HOST??'127.0.0.1');
+

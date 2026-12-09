@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ESNext","module":"NodeNext","strict":true,"noEmit":true,"allowImportingTsExtensions":true},"include":["*.ts"]}

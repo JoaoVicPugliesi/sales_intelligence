@@ -1,0 +1,19 @@
+{
+  "name": "alencar-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch app.ts",
+    "start": "node --env-file-if-exists=.env app.ts",
+    "test": "node --test --test-isolation=none",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
