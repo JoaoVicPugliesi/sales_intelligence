@@ -51,6 +51,13 @@ test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',a
   });
   const empty=await (await get('workspace?month=2024-03&user=1')).json();
   assert.equal(empty.reports.length,0);
+  const range='?start=2024-02-29&end=2024-03-01&user=1';
+  const history=await (await get('workspace'+range)).json();
+  assert.deepEqual(history.days.map(d=>d.day),['2024-02-29','2024-03-01']);
+  assert.deepEqual(history.reports.map(r=>r.day),['2024-02-29']);
+  assert.equal(history.totals.crm,7);
+  assert.equal((await (await get('export'+range)).text()).trim().split('\r\n').length,2);
+  assert.equal((await get('workspace?start=2024-03-01&end=2024-02-29')).status,400);
  }finally{
   if(api)await new Promise(resolve=>api.close(resolve));
   await new Promise(resolve=>service.close(resolve));

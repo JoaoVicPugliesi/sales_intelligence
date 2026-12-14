@@ -20,7 +20,7 @@ export function PdfExport({data,owner,day}){
   e.preventDefault();setBusy(true);setError('');
   const form=new FormData(e.currentTarget);
   try{
-   const filters=new URLSearchParams({month:data.days[0].day.slice(0,7)});
+   const filters=new URLSearchParams({start:day??data.days[0].day,end:day??data.days.at(-1).day});
    if(owner!=null) filters.set('user',String(owner));
    const response=await fetch('/api/workspace?'+filters,{cache:'no-store'});
    if(!response.ok) throw new Error('Falha ao consultar o relatório autorizado.');
@@ -30,7 +30,7 @@ export function PdfExport({data,owner,day}){
    const who=data.people.find(p=>String(p.id)===String(owner))?.name??'equipe';
    const slug=who.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-');
    const url=URL.createObjectURL(blob),link=document.createElement('a');
-   link.href=url;link.download='relatorio-comercial-'+slug+'-'+(day??data.days[0].day.slice(0,7))+'.pdf';
+   link.href=url;link.download='relatorio-comercial-'+slug+'-'+(day??(data.days[0].day+'_'+data.days.at(-1).day))+'.pdf';
    link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);setOpen(false);
   }catch{setError('Não foi possível gerar o PDF. Tente novamente.');}
   finally{setBusy(false);}
@@ -38,7 +38,7 @@ export function PdfExport({data,owner,day}){
  return <><button onClick={()=>{setError('');setOpen(true);}}><FileDown size={16}/>{day?'PDF diário':'PDF'}</button>
  {open&&<Modal close={()=>{if(!busy)setOpen(false);}} label="Exportar relatório em PDF"><form onSubmit={generate}>
  <h2>Exportar relatório em PDF</h2><p>{data.people.find(p=>String(p.id)===String(owner))?.name??'Equipe comercial'} · {dateLabel(day??data.days[0].day)}{!day&&' a '+dateLabel(data.days.at(-1).day)}</p>
- {!day&&<><label>Formato<select name="layout"><option value="summary">Relatório resumido</option><option value="detail">Matriz de produção detalhada</option></select></label><label><input type="checkbox" name="goals" defaultChecked/> Incluir metas e atingimento</label><label><input type="checkbox" name="charts" defaultChecked/> Incluir gráficos de desempenho</label></>}
+ {!day&&<><label>Formato<select name="layout"><option value="summary">Relatório resumido</option><option value="detail">Matriz de produção detalhada</option></select></label>{data.fullMonth!==false&&<label><input type="checkbox" name="goals" defaultChecked/> Incluir metas e atingimento</label>}<label><input type="checkbox" name="charts" defaultChecked/> Incluir gráficos de desempenho</label></>}
  <label><input type="checkbox" name="diaries"/> Incluir diários comerciais</label>
  {error&&<p role="alert">{error}</p>}<div className="actions"><button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancelar</button><button className="primary" disabled={busy}>{busy?'Gerando…':'Baixar PDF'}</button></div></form></Modal>}</>;
 }

@@ -20,7 +20,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Abra `http://localhost:5173`. O Vite encaminha `/api` para `127.0.0.1:3001`. Em implantação HTTPS, configure um proxy de mesma origem para `/api` e habilite `SECURE_COOKIE=1`. As sessões atuais expiram junto com o token do Supabase e são mantidas em memória na instância da API.
+Abra `http://localhost:5175`. O Vite encaminha `/api` para `127.0.0.1:3001`. Em implantação HTTPS, configure um proxy de mesma origem para `/api` e habilite `SECURE_COOKIE=1`. As sessões atuais expiram junto com o token do Supabase e são mantidas em memória na instância da API.
 
 ## Acesso da equipe
 

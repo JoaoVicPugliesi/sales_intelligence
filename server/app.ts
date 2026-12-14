@@ -80,7 +80,7 @@ export const server=createServer(async(req,res)=>{
   const session=token?sessions.get(token):undefined;
   const select=searchParams.get('user');
   if(select!==null && (!/^\d+$/.test(select)||!Number.isSafeInteger(Number(select)))) throw new ApiError(400,'Consultor inválido.');
-  const workspace=(id:string)=>rpc<Workspace>('sales_workspace',{p_auth:id,p_month:month+'-01',p_user:select===null?null:Number(select)});
+  const workspace=(id:string,period=month)=>rpc<Workspace>('sales_workspace',{p_auth:id,p_month:period+'-01',p_user:select===null?null:Number(select)});
 
   if(method==='POST'&&pathname==='/api/login'){
    const input=await body(req);
@@ -105,21 +105,40 @@ export const server=createServer(async(req,res)=>{
    throw new ApiError(401,'Entre para continuar.');
   }
   const auth=await upstream<{id:string}>('/auth/v1/user',SUPABASE_PUBLISHABLE_KEY!,undefined,session.token);
+  if(method==='GET'&&pathname==='/api/pending-reports'){
+   return send(200,await rpc('sales_pending_reports',{p_auth:auth.id}));
+  }
   if(method==='GET'&&pathname==='/api/session'){
    const {user}=await workspace(auth.id);
    return send(200,{user});
   }
   if(method==='GET'&&['/api/workspace','/api/export'].includes(pathname)){
-   const {reports,goals,people}=await workspace(auth.id);
+   const start=searchParams.get('start')??days[0];
+   const end=searchParams.get('end')??days.at(-1)!;
+   if(!validDay(start)||!validDay(end)||start>end||Date.parse(end)-Date.parse(start)>365*86400000)
+    throw new ApiError(400,'Escolha um intervalo de 1 a 366 dias.');
+   const selectedDays:string[]=[];
+   for(let time=Date.parse(start);time<=Date.parse(end);time+=86400000)
+    selectedDays.push(new Date(time).toISOString().slice(0,10));
+   const months=[...new Set(selectedDays.map(day=>day.slice(0,7)))];
+   const first=await workspace(auth.id,months[0]);
+   const {people}=first;
+   const reports=first.reports.filter(r=>r.day>=start&&r.day<=end);
+   for(const period of months.slice(1)){
+    const next=await workspace(auth.id,period);
+    reports.push(...next.reports.filter(r=>r.day>=start&&r.day<=end));
+   }
+   const fullMonth=start===months[0]+'-01'&&months.length===1&&end===monthDays(months[0]).at(-1);
+   const goals=fullMonth?first.goals:[];
    const scoped=select===null?people:people.filter(p=>p.id===Number(select));
    if(pathname==='/api/export'){
     const rows=reports.filter(r=>['submitted','resubmitted'].includes(r.status)).map(r=>[r.day,r.user,...metrics.map(m=>r.data[m.id]??'')].join(';'));
-    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="producao-'+month+'.csv"','Cache-Control':'no-store'});
+    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="producao-'+start+'_'+end+'.csv"','Cache-Control':'no-store'});
     return res.end('\uFEFF'+[['Data','Consultor',...metrics.map(m=>m.name)].join(';'),...rows].join('\r\n'));
    }
-   const calendar=days.map(day=>({day,working:working(day)}));
+   const calendar=selectedDays.map(day=>({day,working:working(day)}));
    const asOf=today();
-   return send(200,{today:asOf,days:calendar,metrics,people,goals,reports,...calculate(calendar,asOf,reports,goals,scoped)});
+   return send(200,{today:asOf,fullMonth,days:calendar,metrics,people,goals,reports,...calculate(calendar,asOf,reports,goals,scoped)});
   }
   if(method==='PUT'&&['/api/report','/api/goal'].includes(pathname)){
    const input=await body(req);

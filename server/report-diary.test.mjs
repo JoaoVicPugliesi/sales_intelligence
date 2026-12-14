@@ -21,6 +21,8 @@ test('diário compartilha versão, permissões, histórico e correção do relat
   const write=(actor,p,kind='report_diary')=>db.query('select public.sales_write($1,$2,$3)',[actor,kind,JSON.stringify({user:1,day,data:{sales:0},action:'save',...p})]);
   await write(alice,{version:0,day:'2024-02-28'},'report');
   await db.exec(await readFile(new URL('./supabase/report_diary.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('./supabase/pending_reports.sql',import.meta.url),'utf8'));
+  const pending=async actor=>(await db.query('select public.sales_pending_reports($1) rows',[actor])).rows[0].rows;
   const read=async(actor,owner=null)=>(await db.query("select public.sales_workspace($1,'2024-02-01',$2) w",[actor,owner])).rows[0].w.reports;
   assert.deepEqual((await read(alice))[0].diary,{});
   await write(alice,{version:0,diary:{summary:'Primeira linha\nSegunda linha',nextSteps:'  \n'}});
@@ -39,8 +41,11 @@ test('diário compartilha versão, permissões, histórico e correção do relat
   await write(manager,{version:2,action:'correct',reason:'Revisar',diary:{summary:'Ignorar alteração do gestor'}});
   r=(await read(alice)).find(r=>r.day===day);
   assert.equal(r.diary.summary,'Financiamento');assert.equal(r.status,'correction');
+  assert.deepEqual((await pending(alice)).map(r=>[r.day,r.status,r.reason]),[[day,'correction','Revisar'],['2024-02-28','draft',null]]);
+  assert.deepEqual(await pending(bob),[]);
   await write(alice,{version:3,action:'submit',diary:{summary:'Concluído'}});
   r=(await read(manager,1)).find(r=>r.day===day);assert.equal(r.status,'resubmitted');
+  assert.equal((await pending(alice)).length,1);
   const revision=(await db.query('select previous,current_value from sales_intelligence.revisions order by id desc limit 1')).rows[0];
   assert.equal(revision.previous.diary.summary,'Financiamento');assert.equal(revision.current_value.diary.summary,'Concluído');
  }finally{await db.close();}

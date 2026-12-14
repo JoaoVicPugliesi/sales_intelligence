@@ -56,7 +56,7 @@ export function reportDocument(data,options){
     for(let start=0;start<data.days.length;start+=11){
      const days=data.days.slice(start,start+11);
      content.push({...heading(person.name+' · Matriz de produção'),pageBreak:start===0?'before':undefined},
-      table(['Indicador',...days.map(d=>d.day.slice(-2))],data.metrics.map(m=>[m.name,...days.map(d=>number(byDay.get(d.day)?.data[m.id]))]),[145,...days.map(()=>'*')]));
+      table(['Indicador',...days.map(d=>d.day.slice(5).split('-').reverse().join('/'))],data.metrics.map(m=>[m.name,...days.map(d=>number(byDay.get(d.day)?.data[m.id]))]),[145,...days.map(()=>'*')]));
     }
    }
   }

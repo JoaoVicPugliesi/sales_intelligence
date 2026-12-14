@@ -17,6 +17,7 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   const data={today:second,people:[user],ranking:[{...user,totals:{},missing:1,target:null}],totals:{},metrics:[{id:'sales',name:'Vendas',group:'Vendas'}],goals:[],days,series:days.map(({day})=>({day,actual:null,planned:null})),workingDays:2,elapsed:2,missing:1,reports};
   await page.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
+   if(path==='/api/pending-reports')return route.fulfill({json:[{day:first,status:'draft'}]});
    if(path==='/api/report'){
     const input=route.request().postDataJSON();
     assert.equal(input.day,first);assert.equal(input.data.sales,0);
@@ -25,6 +26,8 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
    await route.fulfill({json:path==='/api/session'?{user}:path==='/api/workspace'?data:{}});
   });
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port);
+  await page.getByRole('button',{name:'Revisar e enviar'}).click();
+  await page.getByLabel('Resumo do dia').waitFor();
   await page.getByRole('button',{name:'Meu histórico'}).click();
   const header=page.getByRole('button',{name:'Visualizar relatório de '+first+' com diário comercial'});
   await header.click();
