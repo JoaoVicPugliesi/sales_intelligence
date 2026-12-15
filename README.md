@@ -44,3 +44,13 @@ Na matriz, selecione uma data ou um valor para abrir o relatório diário. O PDF
 - Em `server`, execute `npm.cmd run check` e `npm.cmd test`. O teste de integração usa PostgreSQL local em memória.
 - Em `client`, execute `npm.cmd test`, `npm.cmd run build` e `npm.cmd run test:browser`. O teste de navegador usa Chrome instalado, a compilação local e dados de teste.
 
+## Acesso por usuário
+
+Aplique `server/supabase/username_login.sql` uma única vez após user_management.sql no projeto Data Control. A atribuição inicial é específica da produção e aborta se o vínculo mudou. Para novos ambientes adapte a etapa de atribuição antes de executar.
+
+O login aceita de 3 a 40 caracteres ASCII (letras, números, ponto, traço e sublinhado). O servidor remove espaços externos e converte para minúsculas. O Supabase Auth mantém as senhas e os e-mails existentes. Novas contas recebem um identificador aleatório em @data-control.invalid, reservado para uso interno, sem convites ou entrega de e-mails. Alterar o usuário não altera a identidade Auth.
+
+Para recuperar o acesso, solicite a redefinição em Usuários a um administrador (consultores) ou líder (consultores e administradores). Entregue a senha por canal privado e altere-a pelo ícone de chave após entrar. Se o único líder perder acesso, o responsável pelo Supabase deve verificar a identidade e recuperar a conta existente no Auth. Não crie uma conta substituta.
+
+A API limita tentativas por usuário e por processo em janelas de um minuto. O reinício do serviço encerra as sessões em memória.
+

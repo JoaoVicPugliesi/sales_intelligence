@@ -1,7 +1,7 @@
 import {Accounts,Audit,Password} from './accounts.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownToLine, ArrowRight, BarChart3, CalendarDays, CarFront, ClipboardList, LayoutGrid, LogOut, Menu, Target, TrendingUp, Users, X } from 'lucide-react';
+import { Eye, EyeOff, Activity, ArrowDownToLine, ArrowRight, BarChart3, CalendarDays, CarFront, ClipboardList, LayoutGrid, LogOut, Menu, Target, TrendingUp, Users, X } from 'lucide-react';
 import './style.css';
 import {BookOpen} from 'lucide-react';
 import {DayDetail,PdfExport} from './report-details.jsx';
@@ -25,16 +25,18 @@ async function api(path,method='GET',data){
 }
 
 function Login({onLogin}){
+ const [visible,show]=useState(false);
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
  async function submit(event){
   event.preventDefault(); setError(''); setBusy(true);
   const fields=Object.fromEntries(new FormData(event.currentTarget));
+  fields.username=fields.username.trim().toLowerCase();
   try { onLogin((await api('login','POST',fields)).user); }
   catch(e){ setError(e.message); }
   finally { setBusy(false); }
  }
- return <main className="login"><div className="login-copy"><Brand/><div><p className="eyebrow">GESTÃO COMERCIAL</p><h1>Acompanhe a operação comercial.</h1><p>Produção diária, metas e desempenho da equipe Alencar Motors.</p></div><CarFront size={130} strokeWidth={0.6} aria-hidden="true"/></div><section className="login-panel"><form onSubmit={submit}><Brand/><h2>Acesse sua conta</h2><p className="muted">Entre com seu e-mail corporativo.</p><label>E-mail<input type="email" name="email" autoComplete="username" required /></label><label>Senha<input type="password" name="password" autoComplete="current-password" required /></label>{error&&<p role="alert" className="notice">{error}</p>}<button className="primary" disabled={busy}>{busy?'Entrando…':'Entrar'} <ArrowRight size={17}/></button></form></section></main>;
+ return <main className="login"><div className="login-copy"><Brand/><div><p className="eyebrow">GESTÃO COMERCIAL</p><h1>Acompanhe a operação comercial.</h1><p>Produção diária, metas e desempenho da equipe Alencar Motors.</p></div><CarFront size={130} strokeWidth={0.6} aria-hidden="true"/></div><section className="login-panel"><form onSubmit={submit}><Brand/><h2>Acesse sua conta</h2><p className="muted">Entre com seu usuário e senha.</p><label>Usuário<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="\s*[a-zA-Z0-9._\-]{3,40}\s*" title="Use de 3 a 40 letras sem acento, números, pontos, traços ou sublinhados." required /></label><div className="login-secret"><label>Senha<input type={visible?'text':'password'} name="password" autoComplete="current-password" required /></label><button type="button" aria-label={visible?'Ocultar senha':'Mostrar senha'} onClick={()=>show(!visible)}>{visible?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>{error&&<p role="alert" className="notice">{error}</p>}<button className="primary" disabled={busy}>{busy?'Entrando…':'Entrar'} <ArrowRight size={17}/></button></form></section></main>;
 }
 function Brand(){return <div className="brand"><span className="mark"><CarFront size={23}/></span><span><strong>Alencar Motors</strong><small>Sales Intelligence</small></span></div>;}
 function Card({icon:Icon,label,value,children}){return <article className="card kpi"><div className="kpi-top"><span>{label}</span><span className="tile"><Icon size={17}/></span></div><strong>{value}</strong><div className="muted detail">{children}</div></article>;}

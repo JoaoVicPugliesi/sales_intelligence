@@ -16,7 +16,10 @@ test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',a
   for await(const chunk of req) body+=chunk;
   let result={id:'user-fixture'};
   if(req.url.endsWith('/rpc/sales_users'))result=user.epoch;
-  if(req.url.startsWith('/auth/v1/token'))result={access_token:'test',user:{id:'user-fixture'},expires_in:600};
+  if(req.url.endsWith('/rpc/sales_login_identity'))result=JSON.parse(body).p_username==='teste'?{id:'user-fixture',email:'teste@example.test',epoch:user.epoch}:null;
+  if(req.url.startsWith('/auth/v1/token')&&(JSON.parse(body).email!=='teste@example.test'||JSON.parse(body).password!=='teste')){
+   res.statusCode=400;result={};
+  }else if(req.url.startsWith('/auth/v1/token'))result={access_token:'test',user:{id:'user-fixture'},expires_in:600};
   if(req.url.endsWith('/rpc/sales_workspace')){
    const input=JSON.parse(body);
    if(input.p_user!==null&&input.p_user!==1){res.statusCode=403;result={code:'42501'};}
@@ -32,7 +35,15 @@ test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',a
   if(!api.listening)await once(api,'listening');
   const root='http://127.0.0.1:'+api.address().port+'/api/';
   assert.equal((await fetch(root+'workspace?month=2024-02&user=1')).status,401);
-  const login=await fetch(root+'login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'teste@example.test',password:'teste'})});
+  const enter=(username,password='teste')=>fetch(root+'login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+  for(const [name,pwd] of [['teste','wrong'],['unknown','teste'],['x','teste'],['bad@email','teste']]){
+   const bad=await enter(name,pwd);
+   assert.equal(bad.status,401);
+   assert.equal((await bad.json()).error,'Usuário ou senha inválidos.');
+  }
+  for(let i=0;i<7;i++)await enter('unknown');
+  assert.equal((await enter('UNKNOWN')).status,429);
+  const login=await enter(' TeSte ');
   assert.equal(login.status,200);
   const headers={cookie:login.headers.get('set-cookie').split(';')[0]};
   const get=path=>fetch(root+path,{headers});

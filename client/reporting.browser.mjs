@@ -15,8 +15,14 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   const reports=[{user:1,day:first,status:'draft',data:{sales:0},version:1,diary:{summary:'Primeiro contato'}}];
   const days=[first,second].map(day=>({day,working:true}));
   const data={today:second,people:[user],ranking:[{...user,totals:{},missing:1,target:null}],totals:{},metrics:[{id:'sales',name:'Vendas',group:'Vendas'}],goals:[],days,series:days.map(({day})=>({day,actual:null,planned:null})),workingDays:2,elapsed:2,missing:1,reports};
+  let signedIn=false;
   await page.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
+   if(path==='/api/login'){
+    assert.deepEqual(route.request().postDataJSON(),{username:'ana.s-1_',password:'fixture'});
+    signedIn=true;
+    return route.fulfill({json:{user}});
+   }
    if(path==='/api/users')return route.fulfill({json:[{...user,username:'ana',active:true}]});
    if(path==='/api/pending-reports')return route.fulfill({json:[{day:first,status:'draft'}]});
    if(path==='/api/report'){
@@ -24,9 +30,15 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
     assert.equal(input.day,first);assert.equal(input.data.sales,0);
     Object.assign(reports[0],{diary:input.diary,version:2});
    }
-   await route.fulfill({json:path==='/api/session'?{user}:path==='/api/workspace'?data:{}});
+   await route.fulfill({json:path==='/api/session'?{user:signedIn?user:null}:path==='/api/workspace'?data:{}});
   });
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port);
+  await page.getByText('Entre com seu usuário e senha.').waitFor();
+  await page.getByLabel('Usuário',{exact:true}).fill(' Ana.S-1_ ');
+  await page.locator('input[name=password]').fill('fixture');
+  await page.getByRole('button',{name:'Mostrar senha'}).click();
+  assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');
+  await page.getByRole('button',{name:'Entrar'}).click();
   await page.getByRole('button',{name:'Revisar e enviar'}).click();
   await page.getByLabel('Resumo do dia').waitFor();
   await page.getByRole('button',{name:'Meu histórico'}).click();
@@ -70,9 +82,11 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   assert.equal(await page.getByRole('button',{name:'Auditoria'}).count(),0);
   await page.getByText('Novo usuário').click();
   assert.equal(await page.locator('dialog option').count(),1);
-  user.role='leader';
+  user.role='leader';user.active=false;data.ranking[0].active=false;
   await page.reload();
   await page.getByRole('button',{name:'Auditoria'}).waitFor();
+  await page.locator('.account').getByText('Líder').waitFor();
+  await page.getByRole('heading',{name:'Performance comercial'}).waitFor();
   await page.getByRole('button',{name:'Usuários'}).click();
   await page.getByText('Novo usuário').click();
   assert.equal(await page.locator('dialog option').count(),3);

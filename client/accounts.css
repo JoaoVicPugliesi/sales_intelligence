@@ -16,3 +16,6 @@
 .sidebar .account>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 .sidebar .account button{padding:4px}
 @media(max-width:600px){.directory .section-head{flex-wrap:wrap}.directory article div{flex-basis:70%}}
+.login-secret{position:relative}
+.login-secret input{padding-right:44px}
+.login-panel .login-secret button{position:absolute;right:3px;bottom:2px;background:transparent;border:0;width:36px;height:34px;padding:0;color:#77112e}

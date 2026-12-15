@@ -13,7 +13,7 @@ function Editor({account,leader,close,api,saved,self=false,reset=false}){
  useEffect(()=>{dialog.current.showModal()},[]);
  async function save(event){
   event.preventDefault();
-  const {name,username,email,password,repeat,current,role,active}=Object.fromEntries(new FormData(event.currentTarget));
+  const {name,username,password,repeat,current,role,active}=Object.fromEntries(new FormData(event.currentTarget));
   if(password!==repeat)return setError('As senhas não coincidem.');
   if(reset&&!confirm('Redefinir a senha de '+account.name+' e encerrar suas sessões?'))return;
   if(!reset&&!self&&(role!==account.role||account.active&&!active)&&!confirm('Confirmar '+roles[role]+' · '+(active?'Ativo':'Inativo')+' para '+name+'?'))return;
@@ -21,22 +21,21 @@ function Editor({account,leader,close,api,saved,self=false,reset=false}){
   try{
    if(self)await api('password','PUT',{password,current});
    else if(reset)await api('users/'+account.id+'/reset','POST',{password});
-   else await api(create?'users':'users/'+account.id,create?'POST':'PUT',{name,username,role,active:!!active,email,password});
+   else await api(create?'users':'users/'+account.id,create?'POST':'PUT',{name,username:username.trim(),role,active:!!active,password});
    saved();
   }catch(e){setError(e.message);setBusy(false);}
  }
  return <dialog ref={dialog} className="account-dialog" aria-label={title} onCancel={e=>{e.preventDefault();if(!busy)close()}}>
  <form onSubmit={save}><h2>{title}</h2>
  {self&&<label>Senha atual<input required name="current" type="password" autoComplete="current-password"/></label>}
- {reset&&<p>{account.name} · {account.email}</p>}
+ {reset&&<p>{account.name} · @{account.username}</p>}
  {!reset&&!self&&<>
  <label>Nome completo<input required name="name" defaultValue={account.name} minLength={2} maxLength={120}/></label>
- <label>Nome de usuário<input required name="username" defaultValue={account.username} pattern="[a-zA-Z0-9._\-]{3,40}" title="3 a 40 letras sem acentos, números, ponto, traço ou sublinhado"/></label>
- <label>E-mail de acesso<input required type="email" name="email" disabled={!create} defaultValue={account.email}/></label>
+ <label>Nome de usuário<input required name="username" defaultValue={account.username} pattern="\s*[a-zA-Z0-9._\-]{3,40}\s*" title="3 a 40 letras sem acentos, números, ponto, traço ou sublinhado"/></label>
  <label>Função<select name="role" defaultValue={account.role}>{Object.keys(roles).filter(r=>leader||r==='sale').map(r=><option key={r} value={r}>{roles[r]}</option>)}</select></label>
  <label className="enabled"><input type="checkbox" defaultChecked={account.active} name="active"/>Conta ativa</label></>}
  {(create||reset||self)&&<><label>{create?'Senha inicial':'Nova senha'} (mínimo de 10 caracteres)<input required type="password" name="password" autoComplete="new-password" minLength={10}/></label>
- <label>Confirme a senha<input required type="password" name="repeat" autoComplete="new-password"/></label></>}
+ <label>Confirmar senha<input required type="password" name="repeat" autoComplete="new-password"/></label></>}
  {error&&<p role="alert">{error}</p>}
  <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancelar</button><button className="primary" disabled={busy}>Salvar</button></div>
  </form></dialog>;

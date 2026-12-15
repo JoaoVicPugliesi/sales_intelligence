@@ -71,6 +71,20 @@ async function upstream<T>(path:string, key:string, input?:unknown, bearer?:stri
 const rpc=<T>(name:string,params:unknown)=>upstream<T>('/rest/v1/rpc/'+name,SUPABASE_SECRET_KEY!,params);
 
 // The single API process must not interleave a role change with an Auth password reset.
+function normalizeUsername(value:unknown){
+ const name=typeof value==='string'?value.trim():'';
+ return /^[A-Za-z0-9._-]{3,40}$/.test(name)?name.toLowerCase():'';
+}
+
+// Bound both distributed guesses against one account and total provider traffic.
+const attempts=new Map<string,{until:number;count:number}>();
+function limit(key:string,max:number){
+ const now=Date.now();
+ for(const [name,row] of attempts)if(row.until<=now)attempts.delete(name);
+ const row=attempts.get(key)??{until:now+60000,count:0};
+ if(++row.count>max)throw new ApiError(429,'Aguarde antes de tentar novamente.');
+ attempts.set(key,row);
+}
 const changing=new Set<number>();
 export const server=createServer(async(req,res)=>{
  const send=(status:number,data:unknown)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
@@ -88,9 +102,20 @@ export const server=createServer(async(req,res)=>{
 
   if(method==='POST'&&pathname==='/api/login'){
    const input=await body(req);
-   if(typeof input.email!=='string'||typeof input.password!=='string') throw new ApiError(400,'Informe e-mail e senha.');
-   const auth=await upstream<{user:{id:string};access_token:string;expires_in:number}>('/auth/v1/token?grant_type=password',SUPABASE_PUBLISHABLE_KEY!,{email:input.email,password:input.password});
-   const {user}=await workspace(auth.user.id);
+   const username=normalizeUsername(input.username);
+   const invalid=new ApiError(401,'Usuário ou senha inválidos.');
+   limit('*',100);
+   if(!username||typeof input.password!=='string'||!input.password||input.password.length>1024)throw invalid;
+   limit(username,8);
+   const identity=await rpc<{id:string;email:string;epoch:number}|null>('sales_login_identity',{p_username:username});
+   // Keep the provider round trip identical for missing and inactive accounts.
+   const email=identity?.email??randomBytes(20).toString('hex')+'@data-control.invalid';
+   const auth=await upstream<{user:{id:string};access_token:string;expires_in:number}>('/auth/v1/token?grant_type=password',SUPABASE_PUBLISHABLE_KEY!,{email,password:input.password})
+    .catch(error=>{if(error instanceof ApiError&&[400,401,403].includes(error.status))throw invalid;throw error;});
+   if(!identity||auth.user.id!==identity.id)throw invalid;
+   const {user}=await workspace(auth.user.id).catch(error=>{if(error instanceof ApiError&&error.status===403)throw invalid;throw error;});
+   if(user.epoch!==identity.epoch)throw invalid;
+   attempts.delete(username);
    const now=Date.now();
    for(const [key,value] of sessions) if(value.expires<=now) sessions.delete(key);
    if(token) sessions.delete(token);
@@ -138,6 +163,7 @@ export const server=createServer(async(req,res)=>{
    }
    if(method==='GET'&&route&&!route[2]){
     const rows=await manage<Array<{name:string;username:string;role:string;active:boolean}>>('list',{id});
+    for(const row of rows)Reflect.deleteProperty(row,'email');
     if(id&&!rows.length) throw new ApiError(404,'Usuário não encontrado.');
     const q=searchParams.get('q')?.toLowerCase()??'';
     return send(200,id?rows[0]:rows.filter(u=>(u.name+' '+u.username).toLowerCase().includes(q)
@@ -157,7 +183,9 @@ export const server=createServer(async(req,res)=>{
      return send(200,{});
      }finally{changing.delete(id);}
     }
-    const {name,username,role,active,email}=input;
+    const {name,role,active}=input;
+    const username=normalizeUsername(input.username);
+    if(!username)throw new ApiError(400,'Use de 3 a 40 letras sem acento, números, pontos, traços ou sublinhados.');
     if(typeof name!=='string'||typeof username!=='string'||typeof active!=='boolean'||typeof role!=='string')
      throw new ApiError(400,'Confira os dados da conta.');
     const profile={name,username,role,active};
@@ -168,7 +196,7 @@ export const server=createServer(async(req,res)=>{
     }
     if(method==='POST'&&!id){
      await manage('prepare',profile);
-     if(typeof email!=='string'||!/^\S+@\S+\.\S+$/.test(email))throw new ApiError(400,'E-mail inválido.');
+     const email=randomBytes(20).toString('hex')+'@data-control.invalid';
      const created=await upstream<{id:string}>('/auth/v1/admin/users',SUPABASE_SECRET_KEY!,{email,password:password(input.password),email_confirm:true});
      try{return send(201,await manage('create',{...profile,auth:created.id}));}
      catch(error){
