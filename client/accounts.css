@@ -1,6 +1,28 @@
 .directory article,.directory-tools,.account-dialog .enabled{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .directory article,.directory details{border-top:1px solid var(--line);padding:16px 0}
-.directory article div{flex:1 1 140px;overflow-wrap:anywhere}
+.page-head.users-head{flex-direction:row;align-items:center;flex-wrap:wrap}
+.users-head h1{font-size:29px;margin:0 0 7px}
+.users-buttons{display:flex;gap:8px}
+.users-buttons button{height:43px;border-radius:9px}
+.users-buttons .primary{background:#74132e;padding-inline:16px;gap:11px}
+.section.user-list{padding:30px 22px 14px;border-radius:15px;box-shadow:0 2px 5px #29151c04}
+.user-list article{min-height:76px;font-size:14px;color:var(--muted)}
+.user-list .avatar{height:36px;width:36px;font-size:12px;background:#f4e7ec}
+.user-list details{border:0;padding:0;flex:1;min-width:0;overflow-wrap:anywhere}
+.user-list summary{list-style:none;font-weight:700;color:#221e29}
+.user-list summary:hover{text-decoration:underline}
+.user-list summary::-webkit-details-marker{display:none}
+.user-list p{font-size:13px;color:var(--muted)}
+.user-list small{font-size:12px}
+.user-list article button{color:#70122d;gap:10px;height:39px;border-radius:10px}
+@media(max-width:650px){
+ .section.user-list{padding:16px 14px 6px}
+ .user-list article{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:4px 10px}
+ .user-list .avatar{grid-row:1/3}
+ .user-list article button{grid-column:3;grid-row:1/3}
+ .user-list .user-role{grid-column:2;grid-row:2;font-size:12px}
+ .user-list small{grid-column:2;grid-row:3}
+}
 .directory p{margin:3px 0}
 .directory-tools{margin:20px 0}
 .directory-tools>*{width:auto;max-width:100%}
@@ -15,7 +37,7 @@
 .sidebar .account{display:flex;gap:5px}
 .sidebar .account>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 .sidebar .account button{padding:4px}
-@media(max-width:600px){.directory .section-head{flex-wrap:wrap}.directory article div{flex-basis:70%}}
+
 .login-secret{position:relative}
 .login-secret input{padding-right:44px}
 .login-panel .login-secret button{position:absolute;right:3px;bottom:2px;background:transparent;border:0;width:36px;height:34px;padding:0;color:#77112e}
