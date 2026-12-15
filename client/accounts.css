@@ -28,7 +28,6 @@
 .directory-tools>*{width:auto;max-width:100%}
 .directory-tools input{flex:1 1 180px}
 .directory summary{cursor:pointer}
-.directory pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#faf6f7;padding:12px}
 .account-dialog{margin:auto;border:1px solid var(--line);border-radius:16px;padding:24px;width:min(430px,94vw);max-height:90dvh;color:#241d26}
 .account-dialog::backdrop{background:#26152377}
 .account-dialog form{display:grid;gap:14px}

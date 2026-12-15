@@ -82,12 +82,3 @@ export function Accounts({api,user,reload}){
  {editor&&<Editor key={String(editor.reset)} onReset={editor.account.id&&editor.account.active&&!editor.reset?()=>edit({...editor,reset:true}):undefined} {...editor} api={api} leader={leader} close={()=>edit(null)} saved={()=>{edit(null);load();reload().catch(e=>fail(e.message))}}/>}
  </section></>;
 }
-export function Audit({api}){
- const [rows,set]=useState([]),[error,fail]=useState('');
- function load(before){api('audit'+(before?'?before='+before:'')).then(next=>set(before?[...rows,...next]:next)).catch(e=>fail(e.message))}
- useEffect(()=>{load()},[]);
- return <section className="card section directory"><h2>Histórico de alterações</h2>{error&&<p>{error}</p>}
- {rows.map(r=>{const [action,...record]=r.entity.split(':');return <details key={r.id}><summary>{date(r.recorded_at)} · {r.name} · {({create:'Criação',edit:'Alteração',reset:'Redefinição de senha',report:'Produção',goal:'Meta'})[action]} · #{record.join(' / ')}</summary>
- <strong>Antes</strong><pre>{JSON.stringify(r.previous,null,2)}</pre><strong>Depois</strong><pre>{JSON.stringify(r.current_value,null,2)}</pre></details>})}
- {rows.length>0&&rows.length%50===0&&<button onClick={()=>load(rows.at(-1).id)}>Ver anteriores</button>}</section>
-}

@@ -93,7 +93,7 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   assert.equal(await page.locator('dialog option').count(),1);
   user.role='leader';user.active=false;data.ranking[0].active=false;
   await page.reload();
-  await page.getByRole('button',{name:'Auditoria'}).waitFor();
+  await page.getByRole('button',{name:'Usuários'}).waitFor();assert.equal(await page.getByRole('button',{name:'Auditoria'}).count(),0);
   await page.locator('.account').getByText('Líder').waitFor();
   await page.getByRole('heading',{name:'Performance comercial'}).waitFor();
   await page.getByRole('button',{name:'Usuários'}).click();
