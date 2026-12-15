@@ -156,3 +156,7 @@ export const server=createServer(async(req,res)=>{
  }
 }).listen(Number(process.env.PORT??3001),process.env.HOST??'127.0.0.1');
 
+if (process.env.NODE_ENV === 'production') {
+ process.once('SIGTERM', () => server.close());
+}
+

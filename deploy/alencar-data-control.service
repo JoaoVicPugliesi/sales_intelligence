@@ -1,0 +1,25 @@
+[Unit]
+Description=Alencar Motors Data Control
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=alencar-data-control
+WorkingDirectory=/srv/alencar-data-control/current/server
+EnvironmentFile=/etc/alencar-data-control/api.env
+ExecStart=/srv/alencar-data-control/runtime/node app.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=25
+MemoryHigh=192M
+MemoryMax=320M
+CPUQuota=40%
+TasksMax=48
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
