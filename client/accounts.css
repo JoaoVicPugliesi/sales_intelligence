@@ -36,8 +36,9 @@
 .account-dialog [role=alert]{color:#881333}
 .sidebar .account{display:flex;gap:5px}
 .sidebar .account>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
-.sidebar .account button{padding:4px}
+.sidebar .account>button{padding:4px}
 
-.login-secret{position:relative}
-.login-secret input{padding-right:44px}
-.login-panel .login-secret button{position:absolute;right:3px;bottom:2px;background:transparent;border:0;width:36px;height:34px;padding:0;color:#77112e}
+.account-dialog .actions button{min-height:42px;padding:10px 18px}
+.account-dialog input{width:100%;min-width:0;min-height:44px}
+.account-dialog input[type=checkbox]{min-height:0}
+.account-dialog form{grid-template-columns:minmax(0,1fr)}

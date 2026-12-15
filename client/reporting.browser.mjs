@@ -34,11 +34,20 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   });
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port);
   await page.getByText('Entre com seu usuário e senha.').waitFor();
+  for(const [width,height] of [[1366,637],[1280,600],[375,667],[390,844]]){
+   await page.setViewportSize({width,height});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth),width+'x'+height);
+  }
+  await page.setViewportSize({width:1366,height:637});
   await page.getByLabel('Usuário',{exact:true}).fill(' Ana.S-1_ ');
   await page.locator('input[name=password]').fill('fixture');
   await page.getByRole('button',{name:'Mostrar senha'}).click();
   assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');
   await page.getByRole('button',{name:'Entrar'}).click();
+  await page.getByRole('button',{name:'Alterar minha senha'}).click();
+  const save=page.locator('.account-dialog .primary');
+  assert.ok(await save.evaluate(el=>el.offsetHeight>=42&&getComputedStyle(el).color==='rgb(255, 255, 255)'));
+  await page.getByRole('button',{name:'Cancelar'}).click();
   await page.getByRole('button',{name:'Revisar e enviar'}).click();
   await page.getByLabel('Resumo do dia').waitFor();
   await page.getByRole('button',{name:'Meu histórico'}).click();
