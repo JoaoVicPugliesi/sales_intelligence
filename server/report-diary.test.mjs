@@ -6,7 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 test('diário compartilha versão, permissões, histórico e correção do relatório',async()=>{
  const db=new PGlite();
  try{
-  await db.exec('create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema sales_intelligence');
+  await db.exec('create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,created_at timestamptz,last_sign_in_at timestamptz);create schema sales_intelligence');
   const baseline=await readFile(new URL('./supabase/reset_commercial.sql',import.meta.url),'utf8');
   await db.exec(baseline.slice(baseline.indexOf('create table sales_intelligence.employees')));
   const alice='00000000-0000-0000-0000-000000000001';
@@ -22,6 +22,7 @@ test('diário compartilha versão, permissões, histórico e correção do relat
   await write(alice,{version:0,day:'2024-02-28'},'report');
   await db.exec(await readFile(new URL('./supabase/report_diary.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('./supabase/pending_reports.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('./supabase/user_management.sql',import.meta.url),'utf8'));
   const pending=async actor=>(await db.query('select public.sales_pending_reports($1) rows',[actor])).rows[0].rows;
   const read=async(actor,owner=null)=>(await db.query("select public.sales_workspace($1,'2024-02-01',$2) w",[actor,owner])).rows[0].w.reports;
   assert.deepEqual((await read(alice))[0].diary,{});
@@ -48,5 +49,28 @@ test('diário compartilha versão, permissões, histórico e correção do relat
   assert.equal((await pending(alice)).length,1);
   const revision=(await db.query('select previous,current_value from sales_intelligence.revisions order by id desc limit 1')).rows[0];
   assert.equal(revision.previous.diary.summary,'Financiamento');assert.equal(revision.current_value.diary.summary,'Concluído');
+  const manage=async(actor,op,input={})=>(await db.query('select sales_users($1,$2,$3) result',[actor,op,JSON.stringify(input)])).rows[0].result;
+  const profile={name:'João Silva',username:'joao',role:'sale',active:true};
+  const leader='00000000-0000-0000-0000-000000000004';
+  await db.query('insert into auth.users(id) values ($1)',[leader]);
+  await assert.rejects(manage(alice,'list'));
+  await assert.rejects(manage(manager,'create',{...profile,role:'admin',auth:leader}));
+  await assert.rejects(manage(manager,'edit',{...profile,id:3,role:'leader'}));
+  await manage(manager,'create',{...profile,auth:leader});
+  await manage(manager,'edit',{...profile,id:4,name:'João Santos'});
+  await db.exec("update sales_intelligence.employees set role='leader' where id=4");
+  await assert.rejects(manage(manager,'edit',{...profile,id:4}));
+  await assert.rejects(db.exec('update sales_intelligence.employees set is_active=false where id=4'));
+  await assert.rejects(db.exec("update sales_intelligence.employees set role='admin' where id=4"));
+  await manage(leader,'edit',{...profile,id:3,role:'admin',username:'gestor'});
+  await manage(manager,'edit',{...profile,id:1,username:'ana',active:false});
+  await assert.rejects(read(alice));
+  await assert.rejects(manage(alice,'session'));
+  assert.equal((await read(leader,1)).length,2);
+  await manage(leader,'edit',{...profile,id:1,username:'ana',role:'admin'});
+  assert.equal(await manage(alice,'session'),2);
+  assert.equal((await read(manager,1)).length,2);
+  await assert.rejects(manage(manager,'audit'));
+  assert.ok((await manage(leader,'audit')).some(r=>r.entity==='edit:1'&&r.previous.role==='sale'&&r.current_value.role==='admin'));
  }finally{await db.close();}
 });

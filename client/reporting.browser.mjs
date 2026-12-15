@@ -17,6 +17,7 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   const data={today:second,people:[user],ranking:[{...user,totals:{},missing:1,target:null}],totals:{},metrics:[{id:'sales',name:'Vendas',group:'Vendas'}],goals:[],days,series:days.map(({day})=>({day,actual:null,planned:null})),workingDays:2,elapsed:2,missing:1,reports};
   await page.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
+   if(path==='/api/users')return route.fulfill({json:[{...user,username:'ana',active:true}]});
    if(path==='/api/pending-reports')return route.fulfill({json:[{day:first,status:'draft'}]});
    if(path==='/api/report'){
     const input=route.request().postDataJSON();
@@ -53,6 +54,7 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   const download=page.waitForEvent('download');
   await pdf.getByRole('button',{name:'Baixar PDF'}).click();
   assert.match((await download).suggestedFilename(),/ana-silva.*\.pdf$/);
+  assert.equal(await page.getByRole('button',{name:'Usuários'}).count(),0);
   user.role='admin';
   reports[0].status='submitted';
   await page.reload();
@@ -64,5 +66,15 @@ test('consultor salva o diário e consulta o relatório pelo histórico',async()
   assert.equal(await page.getByLabel('Resumo do dia').isDisabled(),true);
   await page.getByLabel('Motivo da correção').fill('Conferir as informações do dia.');
   assert.equal(await page.getByRole('button',{name:'Solicitar correção'}).isEnabled(),true);
+  await page.getByRole('button',{name:'Usuários'}).click();
+  assert.equal(await page.getByRole('button',{name:'Auditoria'}).count(),0);
+  await page.getByText('Novo usuário').click();
+  assert.equal(await page.locator('dialog option').count(),1);
+  user.role='leader';
+  await page.reload();
+  await page.getByRole('button',{name:'Auditoria'}).waitFor();
+  await page.getByRole('button',{name:'Usuários'}).click();
+  await page.getByText('Novo usuário').click();
+  assert.equal(await page.locator('dialog option').count(),3);
  }finally{await browser?.close();await new Promise(resolve=>server.httpServer.close(resolve));}
 });

@@ -14,11 +14,11 @@ const metrics = [
  ['negotiations','Vendas em negociação','Vendas'], ['sales','Vendas','Vendas'],
 ].map(([id,name,group])=>({id,name,group,aggregation:id==='negotiations'?'latest':'sum'}));
 
-type User = {id:number; name:string; role:'admin'|'consultant'};
+type User = {id:number; name:string; epoch:number;role:'admin'|'consultant'|'leader'};
 type Workspace = {user:User;people:Array<{id:number;name:string}>;reports:Report[];goals:Goal[]};
 
 const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format();
-const sessions = new Map<string,{token:string;expires:number}>();
+const sessions = new Map<string,{epoch:number;id:string;role:string;token:string;expires:number}>();
 class ApiError extends Error {
  status: number;
  constructor(status:number,message:string) { super(message); this.status=status; }
@@ -45,12 +45,12 @@ function working(day:string){const weekday=new Date(day+'T12:00:00Z').getUTCDay(
 
 
 
-async function upstream<T>(path:string, key:string, input?:unknown, bearer?:string): Promise<T> {
+async function upstream<T>(path:string, key:string, input?:unknown, bearer?:string,method?:string): Promise<T> {
  const headers:Record<string,string>={apikey:key};
  if (bearer || !key.startsWith('sb_')) headers.Authorization='Bearer '+(bearer??key);
  if (input !== undefined) headers['Content-Type']='application/json';
  const response=await fetch(new URL(path,SUPABASE_URL),{
-  method:input===undefined?'GET':'POST',
+  method:method??(input===undefined?'GET':'POST'),
   headers,body:input===undefined?undefined:JSON.stringify(input),
   signal:AbortSignal.timeout(10000),
  });
@@ -58,6 +58,8 @@ async function upstream<T>(path:string, key:string, input?:unknown, bearer?:stri
   const failure=await response.json().catch(()=>({}));
   if(response.status===401 || path.includes('/token?') && response.status===400) throw new ApiError(401,'Sessão inválida ou credenciais incorretas.');
   if(response.status===403 || failure.code==='42501') throw new ApiError(403,'Acesso restrito ou conta comercial sem vínculo ativo.');
+  if(response.status===422||response.status===400&&path.startsWith('/auth/')) throw new ApiError(400,'Verifique o e-mail e a senha. A conta pode já existir.');
+  if(response.status===409&&path.endsWith('sales_users'))throw new ApiError(409,'Usuário indisponível.');
   if(response.status===409) throw new ApiError(409,'Relatório atualizado em outra sessão ou bloqueado.');
   if(response.status===400 && /^22/.test(failure.code??'')) throw new ApiError(400,failure.message??'Dados inválidos.');
   if(response.status===429) throw new ApiError(429,'Aguarde antes de tentar novamente.');
@@ -68,6 +70,8 @@ async function upstream<T>(path:string, key:string, input?:unknown, bearer?:stri
 }
 const rpc=<T>(name:string,params:unknown)=>upstream<T>('/rest/v1/rpc/'+name,SUPABASE_SECRET_KEY!,params);
 
+// The single API process must not interleave a role change with an Auth password reset.
+const changing=new Set<number>();
 export const server=createServer(async(req,res)=>{
  const send=(status:number,data:unknown)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
  try {
@@ -91,7 +95,7 @@ export const server=createServer(async(req,res)=>{
    for(const [key,value] of sessions) if(value.expires<=now) sessions.delete(key);
    if(token) sessions.delete(token);
    const next=randomBytes(32).toString('hex');
-   sessions.set(next,{token:auth.access_token,expires:now+auth.expires_in*1000});
+   sessions.set(next,{epoch:user.epoch,role:user.role,id:auth.user.id,token:auth.access_token,expires:now+auth.expires_in*1000});
    cookie(next,auth.expires_in);
    return send(200,{user});
   }
@@ -104,7 +108,78 @@ export const server=createServer(async(req,res)=>{
    if(method==='GET'&&pathname==='/api/session') return send(200,{user:null});
    throw new ApiError(401,'Entre para continuar.');
   }
-  const auth=await upstream<{id:string}>('/auth/v1/user',SUPABASE_PUBLISHABLE_KEY!,undefined,session.token);
+  const auth=await upstream<{id:string;email:string}>('/auth/v1/user',SUPABASE_PUBLISHABLE_KEY!,undefined,session.token);
+  const manage=<T>(op:string,input:unknown={})=>rpc<T>('sales_users',{p_auth:auth.id,p_op:op,p_input:input});
+  if(await manage<number>('session')!==session.epoch){
+   sessions.delete(token!);
+   throw new ApiError(401,'Sessão encerrada. Entre novamente.');
+  }
+  const password=(value:unknown)=>{
+   if(typeof value!=='string'||value.length<10||Buffer.byteLength(value)>72)
+    throw new ApiError(400,'Use pelo menos 10 caracteres e até 72 bytes na senha.');
+   return value;
+  };
+  if(method==='PUT'&&pathname==='/api/password'){
+   const input=await body(req);
+   if(!auth.email||typeof input.current!=='string') throw new ApiError(400,'Informe a senha atual.');
+   const verified=await upstream<{user:{id:string};access_token:string}>('/auth/v1/token?grant_type=password',SUPABASE_PUBLISHABLE_KEY!,{email:auth.email,password:input.current});
+   if(verified.user.id!==auth.id) throw new ApiError(403,'Conta inválida.');
+   await upstream('/auth/v1/user',SUPABASE_PUBLISHABLE_KEY!,{password:password(input.password)},verified.access_token,'PUT');
+   for(const [key,value] of sessions) if(value.id===auth.id&&key!==token) sessions.delete(key);
+   return send(200,{});
+  }
+  const route=pathname.match(/^\/api\/users(?:\/([1-9]\d*)(\/reset)?)?$/);
+  if(route||pathname==='/api/audit'){
+   if(!['leader','admin'].includes(session.role)) throw new ApiError(403,'Acesso restrito.');
+   const id=route?.[1]?Number(route[1]):undefined;
+   if(method==='GET'&&!route){
+    if(session.role!=='leader') throw new ApiError(403,'Acesso restrito.');
+    return send(200,await manage('audit',{id:select,before:searchParams.get('before')}));
+   }
+   if(method==='GET'&&route&&!route[2]){
+    const rows=await manage<Array<{name:string;username:string;role:string;active:boolean}>>('list',{id});
+    if(id&&!rows.length) throw new ApiError(404,'Usuário não encontrado.');
+    const q=searchParams.get('q')?.toLowerCase()??'';
+    return send(200,id?rows[0]:rows.filter(u=>(u.name+' '+u.username).toLowerCase().includes(q)
+     &&(!searchParams.has('role')||u.role===searchParams.get('role'))
+     &&(!searchParams.has('active')||String(u.active)===searchParams.get('active'))));
+   }
+   if(route&&(method==='POST'||method==='PUT')){
+    const input=await body(req);
+    if(id&&changing.has(id)) throw new ApiError(409,'Alteração em andamento. Tente novamente.');
+    if(id&&method==='POST'&&route[2]){
+     changing.add(id);
+     try{
+     const next=password(input.password);
+     const target=await manage<string>('reset',{id});
+     if(!target) throw new ApiError(404,'Conta não encontrada.');
+     await upstream('/auth/v1/admin/users/'+target,SUPABASE_SECRET_KEY!,{password:next},undefined,'PUT');
+     return send(200,{});
+     }finally{changing.delete(id);}
+    }
+    const {name,username,role,active,email}=input;
+    if(typeof name!=='string'||typeof username!=='string'||typeof active!=='boolean'||typeof role!=='string')
+     throw new ApiError(400,'Confira os dados da conta.');
+    const profile={name,username,role,active};
+    if(method==='PUT'&&id&&!route[2]){
+     changing.add(id);
+     try{return send(200,await manage('edit',{id,...profile}));}
+     finally{changing.delete(id);}
+    }
+    if(method==='POST'&&!id){
+     await manage('prepare',profile);
+     if(typeof email!=='string'||!/^\S+@\S+\.\S+$/.test(email))throw new ApiError(400,'E-mail inválido.');
+     const created=await upstream<{id:string}>('/auth/v1/admin/users',SUPABASE_SECRET_KEY!,{email,password:password(input.password),email_confirm:true});
+     try{return send(201,await manage('create',{...profile,auth:created.id}));}
+     catch(error){
+      // Only compensate a confirmed rejection. A timeout could mean the link committed.
+      if(error instanceof ApiError&&[400,403,409].includes(error.status))
+       await upstream('/auth/v1/admin/users/'+created.id,SUPABASE_SECRET_KEY!,undefined,undefined,'DELETE');
+      throw error;
+     }
+    }
+   }
+  }
   if(method==='GET'&&pathname==='/api/pending-reports'){
    return send(200,await rpc('sales_pending_reports',{p_auth:auth.id}));
   }

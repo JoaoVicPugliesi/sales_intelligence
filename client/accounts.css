@@ -1,0 +1,18 @@
+.directory article,.directory-tools,.account-dialog .enabled{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.directory article,.directory details{border-top:1px solid var(--line);padding:16px 0}
+.directory article div{flex:1 1 140px;overflow-wrap:anywhere}
+.directory p{margin:3px 0}
+.directory-tools{margin:20px 0}
+.directory-tools>*{width:auto;max-width:100%}
+.directory-tools input{flex:1 1 180px}
+.directory summary{cursor:pointer}
+.directory pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#faf6f7;padding:12px}
+.account-dialog{margin:auto;border:1px solid var(--line);border-radius:16px;padding:24px;width:min(430px,94vw);max-height:90dvh;color:#241d26}
+.account-dialog::backdrop{background:#26152377}
+.account-dialog form{display:grid;gap:14px}
+.account-dialog input[type=checkbox]{width:18px;height:18px;accent-color:#881333}
+.account-dialog [role=alert]{color:#881333}
+.sidebar .account{display:flex;gap:5px}
+.sidebar .account>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.sidebar .account button{padding:4px}
+@media(max-width:600px){.directory .section-head{flex-wrap:wrap}.directory article div{flex-basis:70%}}

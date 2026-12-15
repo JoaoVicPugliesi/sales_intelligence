@@ -5,7 +5,7 @@ export type Report = {
  submittedAt?:string|null; updatedAt?:string|null;
 };
 export type Goal = {user:number;metric:string;target:number};
-type Person = {id:number;name:string};
+type Person = {active?:boolean;id:number;name:string};
 
 export function calculate(
  days: Array<{day:string;working:boolean}>,
@@ -35,7 +35,7 @@ export function calculate(
   const rows=submitted.filter(r=>r.user===person.id);
   const totals=totalsFor(rows);
   const target=goals.find(g=>g.user===person.id&&g.metric==='sales')?.target??null;
-  const missing=days.filter(d=>d.day<asOf&&d.working&&!rows.some(r=>r.day===d.day)).length;
+  const missing=person.active===false?0:days.filter(d=>d.day<asOf&&d.working&&!rows.some(r=>r.day===d.day)).length;
   return {...person,totals,target,missing};
  }).sort((a,b)=>(b.totals.sales??-1)-(a.totals.sales??-1));
  const targets=ranking.flatMap(r=>r.target===null?[]:[r.target]);

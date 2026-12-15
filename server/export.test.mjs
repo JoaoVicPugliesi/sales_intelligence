@@ -6,7 +6,7 @@ import {reportDocument} from '../client/report-pdf.js';
 
 test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',async()=>{
  const person={id:1,name:'Ana'};
- const user={...person,role:'consultant'};
+ const user={epoch:0,...person,role:'consultant'};
  const rows=[
   {day:'2024-02-29',user:1,data:{crm:7,sales:0},diary:{summary:'Texto privado'},status:'submitted'},
   {day:'2024-02-28',user:1,data:{crm:99},status:'draft'},
@@ -15,6 +15,7 @@ test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',a
   let body='';
   for await(const chunk of req) body+=chunk;
   let result={id:'user-fixture'};
+  if(req.url.endsWith('/rpc/sales_users'))result=user.epoch;
   if(req.url.startsWith('/auth/v1/token'))result={access_token:'test',user:{id:'user-fixture'},expires_in:600};
   if(req.url.endsWith('/rpc/sales_workspace')){
    const input=JSON.parse(body);
@@ -58,6 +59,10 @@ test('CSV e PDF usam o mesmo período, escopo autorizado e produção enviada',a
   assert.equal(history.totals.crm,7);
   assert.equal((await (await get('export'+range)).text()).trim().split('\r\n').length,2);
   assert.equal((await get('workspace?start=2024-03-01&end=2024-02-29')).status,400);
+  assert.equal((await get('users')).status,403);
+  assert.equal((await get('audit')).status,403);
+  user.epoch++;
+  assert.equal((await get('workspace')).status,401);
  }finally{
   if(api)await new Promise(resolve=>api.close(resolve));
   await new Promise(resolve=>service.close(resolve));

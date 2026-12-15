@@ -1,3 +1,4 @@
+import {Accounts,Audit,Password} from './accounts.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, ArrowRight, BarChart3, CalendarDays, CarFront, ClipboardList, LayoutGrid, LogOut, Menu, Target, TrendingUp, Users, X } from 'lucide-react';
@@ -95,7 +96,7 @@ function PendingReports({openReport}){
 function ManagementPending({data,openReport}){
  return <section className="card section"><h2>Pendências de envio por consultor</h2>
  <div className="table-wrap"><table><thead><tr><th>Consultor</th><th>Rascunho salvo</th><th>Correção solicitada</th><th>Sem registro¹</th></tr></thead>
- <tbody>{data.ranking.map(person=>{
+ <tbody>{data.ranking.filter(p=>p.active!==false).map(person=>{
   const records=new Map(data.reports.filter(r=>r.user===person.id).map(r=>[r.day,r]));
   const groups=[...['draft','correction'].map(status=>[...records.values()].filter(r=>r.status===status).map(r=>r.day)),data.days.filter(d=>d.working&&d.day<data.today&&!records.has(d.day)).map(d=>d.day)];
   return <tr key={person.id}><th>{person.name}</th>{groups.map((days,i)=><td key={i}>{days.length?<details><summary>{days.length}</summary>{days.map(day=><button key={day} onClick={()=>openReport(day,person.id)}>{day.split('-').reverse().join('/')}</button>)}</details>:'0'}</td>)}</tr>;
@@ -104,7 +105,7 @@ function ManagementPending({data,openReport}){
 function Overview({data,user,setPage,openReport}){
  const {totals,target}=data;
  const leads=totals.crm==null&&totals.carchat==null?null:(totals.crm??0)+(totals.carchat??0);
- const admin=user.role==='admin';
+ const admin=['admin','leader'].includes(user.role);
  return <>
  {!admin&&<PendingReports openReport={openReport}/>}
  <div className="kpis">
@@ -122,7 +123,7 @@ function Overview({data,user,setPage,openReport}){
  </>;
 }
 function Report({data,user,person,day,setDay,reload,month,dirtyRef}){
- const admin=user.role==='admin';
+ const admin=['admin','leader'].includes(user.role);
  const owner=admin?(person||String(data.people[0]?.id??'')):String(user.id);
  const record=data.reports.find(r=>String(r.user)===owner&&r.day===day);
  const [values,setValues]=useState(record?.data??{});
@@ -173,7 +174,7 @@ function Goals({data,person,query,user,reload}){
   finally{setBusy(false);}
  }
  return <section className="card section"><h2>Metas mensais</h2>
- {user.role==='admin'&&<form className="goal-form" onSubmit={save}><label>Consultor<select name="user" required>{scoped.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Indicador<select name="metric" defaultValue="sales">{data.metrics.filter(m=>m.aggregation==='sum').map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Meta<input name="target" type="number" min="0" max="1000000" step="1" required/></label><button className="primary" disabled={busy||!scoped.length}>Salvar meta</button></form>}
+ {['admin','leader'].includes(user.role)&&<form className="goal-form" onSubmit={save}><label>Consultor<select name="user" required>{scoped.filter(p=>p.active!==false).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Indicador<select name="metric" defaultValue="sales">{data.metrics.filter(m=>m.aggregation==='sum').map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Meta<input name="target" type="number" min="0" max="1000000" step="1" required/></label><button className="primary" disabled={busy||!scoped.some(p=>p.active!==false)}>Salvar meta</button></form>}
  {message&&<p role="status">{message}</p>}
  {data.goals.length?<div className="table-wrap"><table><thead><tr><th>Consultor</th><th>Indicador</th><th>Produção</th><th>Meta</th><th>Atingimento</th></tr></thead><tbody>{data.goals.map(g=>{const row=data.ranking.find(p=>p.id===g.user);return <tr key={g.user+g.metric}><td>{row?.name}</td><td>{data.metrics.find(m=>m.id===g.metric)?.name}</td><td>{number(row?.totals[g.metric])}</td><td>{number(g.target)}</td><td>{percent(row?.totals[g.metric],g.target)}</td></tr>;})}</tbody></table></div>:<p className="muted">Nenhuma meta cadastrada para o período.</p>}</section>;
 }
@@ -184,7 +185,7 @@ function Matrix({data,query,person,onDay,admin}){
  return <section className="card section"><div className="section-head"><div><h2>Matriz de produção</h2><p>{data.people.find(p=>String(p.id)===owner)?.name??'Nenhum consultor'} · — indica valor não informado</p></div><div className="export-actions"><PdfExport data={data} owner={person||(!admin?owner:null)}/><a className="button" href={'/api/export?'+query}><ArrowDownToLine size={16}/> CSV</a></div></div><div className="table-wrap"><table className="matrix"><thead><tr><th>Indicador</th>{data.days.map(d=><th className={d.day===data.today?'today':d.working?'':'weekend'} key={d.day}><button disabled={!owner} aria-label={'Visualizar relatório de '+d.day+(hasDiary(records.get(d.day))?' com diário comercial':'')} onClick={()=>setSelection({day:d.day})}>{d.day.slice(5).split('-').reverse().join('/')}{hasDiary(records.get(d.day))&&<span title="Contém diário comercial"><BookOpen size={12}/></span>}</button></th>)}<th>Total</th></tr></thead><tbody>{data.metrics.map(m=><tr key={m.id}><th>{m.name}</th>{data.days.map(d=><td key={d.day} className={d.day===data.today?'today':d.working?'':'weekend'}><button title={statusLabels[records.get(d.day)?.status]??'Sem relatório'} disabled={!owner} onClick={()=>setSelection({day:d.day,metric:m.id})}>{number(records.get(d.day)?.data[m.id])}</button></td>)}<td>{number(data.ranking.find(p=>String(p.id)===owner)?.totals[m.id])}</td></tr>)}</tbody></table></div>{selection&&<DayDetail data={data} owner={owner} selection={selection} setSelection={setSelection} close={()=>setSelection(null)} onDay={onDay} admin={admin}/>}</section>;
 }
 function Workspace({user,onLogout}){
- const admin=user.role==='admin';
+ const admin=['admin','leader'].includes(user.role);
  const [page,setPage]=useState('overview');
  const [month,setMonth]=useState(today().slice(0,7));
  const [day,setDay]=useState(today());
@@ -201,16 +202,21 @@ function Workspace({user,onLogout}){
  async function reload(){const next=await api('workspace?'+query);setState({query,data:next});}
  useEffect(()=>{let active=true;api('workspace?'+query).then(result=>{if(active)setState({query,data:result});}).catch(error=>{if(active)setState({query,error:error.message});});return()=>{active=false;};},[query]);
  const nav=tabs.filter(([, ,own])=>admin||own);
+ if(admin)nav.push(['users','Usuários',null,Users]);
+ if(user.role==='leader')nav.push(['audit','Auditoria',null,BookOpen]);
+ const management=['users','audit'].includes(page);
  const title=page==='overview'?(admin?'Performance comercial':'Meu painel'):nav.find(t=>t[0]===page)?.[admin?1:2];
  const discard=()=>!dirtyRef.current||confirm('Descartar alterações pendentes?');
  function navigate(next){if(next===page||discard()){setPage(next);setMenu(false);}}
  function setPeriod(value){if(!value||!discard())return;setMonth(value);setRange(null);setDay(value===today().slice(0,7)?today():value+'-01');}
  return <div className="app">
   {menu&&<button className="scrim" aria-label="Fechar menu" onClick={()=>setMenu(false)}/>}
-  <aside className={menu?'sidebar open':'sidebar'}><Brand/><div className="nav-label">OPERAÇÃO COMERCIAL</div><nav>{nav.map(([id,label,own,Icon])=><button key={id} className={page===id?'active':''} aria-current={page===id?'page':undefined} onClick={()=>navigate(id)}><Icon size={19}/>{admin?label:own}</button>)}</nav><div className="account"><span className="avatar">{initials(user.name)}</span><span><strong>{user.name}</strong><small>{admin?'Gerência comercial':'Consultor de vendas'}</small></span><button onClick={()=>{if(discard())onLogout();}} aria-label="Sair" title="Sair"><LogOut size={17}/></button></div></aside>
+  <aside className={menu?'sidebar open':'sidebar'}><Brand/><div className="nav-label">OPERAÇÃO COMERCIAL</div><nav>{nav.map(([id,label,own,Icon])=><button key={id} className={page===id?'active':''} aria-current={page===id?'page':undefined} onClick={()=>navigate(id)}><Icon size={19}/>{admin?label:own}</button>)}</nav><div className="account"><span className="avatar">{initials(user.name)}</span><span><strong>{user.name}</strong><small>{user.role==='leader'?'Líder':admin?'Administrador':'Consultor de vendas'}</small></span><Password api={api}/><button onClick={()=>{if(discard())onLogout();}} aria-label="Sair" title="Sair"><LogOut size={17}/></button></div></aside>
   <div className="main"><header className="top"><button className="mobile" aria-label="Abrir menu" onClick={()=>setMenu(!menu)}>{menu?<X size={20}/>:<Menu size={20}/>}</button><span>Sales Intelligence <span className="crumb">/</span> <strong>{admin?nav.find(t=>t[0]===page)?.[1]:title}</strong></span><span className="top-date"><CalendarDays size={15}/>{new Intl.DateTimeFormat('pt-BR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(today()))}</span></header>
-   <main className="content"><div className="page-head"><div><p className="eyebrow">{admin?'GESTÃO COMERCIAL':'ÁREA DO CONSULTOR'}</p><h1>{title}</h1><p>{page==='overview'?(admin?'Acompanhamento mensal da operação':'Olá, '+user.name.split(' ')[0]+'. Acompanhe seus resultados do mês.'):page==='matrix'?start.split('-').reverse().join('/')+' a '+end.split('-').reverse().join('/'):'Período de '+monthLabel(month)}</p></div><div className="filters">{page==='matrix'?<><label>Data inicial<input type="date" value={start} onChange={e=>{if(e.target.value)setRange({start:e.target.value,end});}}/></label><label>Data final<input type="date" value={end} onChange={e=>{if(e.target.value)setRange({start,end:e.target.value});}}/></label></>:<label><CalendarDays size={16}/><input aria-label="Selecionar mês" type="month" value={month} onChange={e=>setPeriod(e.target.value)}/></label>}{admin&&<select aria-label="Filtrar consultor" value={person} onChange={e=>{if(discard())setPerson(e.target.value);}}><option value="">Todos os consultores</option>{data?.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div></div>
-    {!data?(state.error&&state.query===query?<p className="notice" role="alert">{state.error}</p>:<p role="status">Carregando dados…</p>):<>
+   <main className="content"><div className="page-head"><div><p className="eyebrow">{admin?'GESTÃO COMERCIAL':'ÁREA DO CONSULTOR'}</p><h1>{title}</h1><p>{management?(page==='users'?'Gerencie contas, funções e permissões.':'Contas, metas e produção comercial'):page==='overview'?(admin?'Acompanhamento mensal da operação':'Olá, '+user.name.split(' ')[0]+'. Acompanhe seus resultados do mês.'):page==='matrix'?start.split('-').reverse().join('/')+' a '+end.split('-').reverse().join('/'):'Período de '+monthLabel(month)}</p></div>{!management&&<div className="filters">{page==='matrix'?<><label>Data inicial<input type="date" value={start} onChange={e=>{if(e.target.value)setRange({start:e.target.value,end});}}/></label><label>Data final<input type="date" value={end} onChange={e=>{if(e.target.value)setRange({start,end:e.target.value});}}/></label></>:<label><CalendarDays size={16}/><input aria-label="Selecionar mês" type="month" value={month} onChange={e=>setPeriod(e.target.value)}/></label>}{admin&&<select aria-label="Filtrar consultor" value={person} onChange={e=>{if(discard())setPerson(e.target.value);}}><option value="">Todos os consultores</option>{data?.people.map(p=><option key={p.id} value={p.id}>{p.name}{p.active===false?' · Histórico':''}</option>)}</select>}</div>}</div>
+    {admin&&page==='users'&&<Accounts api={api} user={user} reload={reload}/>}
+    {user.role==='leader'&&page==='audit'&&<Audit api={api}/>}
+    {management?null:!data?(state.error&&state.query===query?<p className="notice" role="alert">{state.error}</p>:<p role="status">Carregando dados…</p>):<>
     {page==='overview'&&<Overview data={data} user={user} setPage={navigate} openReport={(date,owner)=>{setMonth(date.slice(0,7));setDay(date);if(owner)setPerson(String(owner));navigate('reports');}}/>}
     {page==='consultants'&&<Ranking data={data} full/>}
     {page==='reports'&&<Report key={query+day} data={data} user={user} person={person} day={day} setDay={setDay} reload={reload} month={month} dirtyRef={dirtyRef}/>}
